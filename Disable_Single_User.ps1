@@ -120,23 +120,23 @@ if ($userMail) {
             Set-MailboxAutoReplyConfiguration `
                 -Identity $userMailInput `
                 -AutoReplyState Enabled `
-                -ExternalMessage "Hello,`nI am no longer with Replimune and this inbox is no longer monitored.`nThank you." `
-                -InternalMessage "Hello,`nI am no longer with Replimune and this inbox is no longer monitored.`nThank you."
+                -ExternalMessage "Hello,`nI am no longer with [Company Name] and this inbox is no longer monitored.`nThank you." `
+                -InternalMessage "Hello,`nI am no longer with [Company Name] and this inbox is no longer monitored.`nThank you."
         }
 
         # 10. Add OOO message to the shared mailbox
         Set-MailboxAutoReplyConfiguration `
             -Identity $userMailInput `
             -AutoReplyState Enabled `
-            -ExternalMessage "Hello,`nI am no longer with Replimune. Please reach out to '$($managerMail.DisplayName)' at '$($managerMail.Mail)' for further assistance.`nThank you." `
-            -InternalMessage "Hello,`nI am no longer with Replimune. Please reach out to '$($managerMail.DisplayName)' at '$($managerMail.Mail)' for further assistance.`nThank you."
+            -ExternalMessage "Hello,`nI am no longer with [Company Name]. Please reach out to '$($managerMail.DisplayName)' at '$($managerMail.Mail)' for further assistance.`nThank you." `
+            -InternalMessage "Hello,`nI am no longer with [Company Name]. Please reach out to '$($managerMail.DisplayName)' at '$($managerMail.Mail)' for further assistance.`nThank you."
 
         Write-Host "Out of office message has been set for the shared mailbox '$userMailInput'."
 
         # 11. Pause and move user to Disabled OU
         Read-Host "Pausing to allow for review and completion of any necessary tasks. Press Enter to continue..."
 
-        $disabledOU = "OU=Disabled Accounts,OU=Replimune,DC=replimune,DC=local"
+        $disabledOU = "OU=Disabled Accounts,OU=Name,DC=Name,DC=Name" # Replace with the actual distinguished name of your Disabled OU
 
         Move-ADObject `
             -Identity $userMail.DistinguishedName `
