@@ -67,59 +67,74 @@ if (-not $delegateMail) {
     Write-Host "Manager not found. Canceling operation."
     exit
 }
+    # Logging configuration
+    function Write-Log {
+        param (
+            [string]$Message,
+
+            [ValidateSet("INFO", "SUCCESS", "WARNING", "ERROR")]
+            [string]$Level = "INFO"
+        )
+        $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+        $logEntry = "[$timestamp] [$Level] $Message"
+        Write-Host $logEntry
+    }
+
+    Write-Log "Starting offboarding for $userMailInput" -Level INFO
+    Write-Log "Delegate selected: $delegateMailInput" -Level INFO
 
     # 4. Append " (inactive)" to the DisplayName
     try {
     $newDisplayName = "$($userMail.DisplayName) (inactive)"
-    Set-ADUser -Identity $userMail.SamAccountName -DisplayName $newDisplayName
+    Set-ADUser -Identity $userMail.SamAccountName -DisplayName $newDisplayName -ErrorAction Stop
 
-    Write-Host "User account '$($userMail.SamAccountName)' display name has been updated to '$newDisplayName'." -ForegroundColor Green
+    Write-Log "User account '$($userMail.SamAccountName)' display name has been updated to '$newDisplayName'." -Level SUCCESS
     }
     catch {
-        Write-Host "Failed to update display name for user '$($userMail.SamAccountName)': $_" -ForegroundColor Red
-        Write-Error $_
+        Write-Log "Failed to update display name for user '$($userMail.SamAccountName)': $_" -Level ERROR
+        throw
     }
 
     # 5. Remove all group memberships except for "Domain Users"
     try {
-        $Groups = Get-ADUser -Identity $userMail.SamAccountName -Properties MemberOf |
+        $Groups = Get-ADUser -Identity $userMail.SamAccountName -Properties MemberOf -ErrorAction Stop |
             Select-Object -ExpandProperty MemberOf
 
         if ($Groups) {
             # Dynamically get the distinguished name for the "Domain Users" group
-            $domainUsersGroup = (Get-ADGroup -Filter { Name -eq "Domain Users" }).DistinguishedName
+            $domainUsersGroup = (Get-ADGroup -Filter { Name -eq "Domain Users" } -ErrorAction Stop).DistinguishedName
 
             foreach ($Group in $Groups) {
                 if ($Group -ne $domainUsersGroup) {
-                    Remove-ADGroupMember -Identity $Group -Members $userMail.SamAccountName -Confirm:$false
-                    Write-Host "User account '$($userMail.SamAccountName)' has been removed from group '$Group'."
+                    Remove-ADGroupMember -Identity $Group -Members $userMail.SamAccountName -Confirm:$false -ErrorAction Stop
+                    Write-Log "User account '$($userMail.SamAccountName)' has been removed from group '$Group'." -Level SUCCESS
                 }
             }
         }
     }
     catch {
-        Write-Host "Failed to remove user '$($userMail.SamAccountName)' from groups: $_" -ForegroundColor Red
-        Write-Error $_
+        Write-Log "Failed to remove user '$($userMail.SamAccountName)' from groups: $_" -Level ERROR
+        throw
     }
 
     # 6. Hide user from GAL
         try {
-        Set-ADUser -Identity $userMail.SamAccountName -Replace @{msExchHideFromAddressLists = $true}
-        Write-Host "User account '$($userMail.SamAccountName)' has been hidden from the Global Address List." -ForegroundColor Green
+        Set-ADUser -Identity $userMail.SamAccountName -Replace @{msExchHideFromAddressLists = $true} -ErrorAction Stop
+        Write-Log "User account '$($userMail.SamAccountName)' has been hidden from the Global Address List." -Level SUCCESS
         }
         catch {
-            Write-Host "Failed to hide user '$($userMail.SamAccountName)' from the Global Address List: $_" -ForegroundColor Red
-            Write-Error $_
+            Write-Log "Failed to hide user '$($userMail.SamAccountName)' from the Global Address List: $_" -Level ERROR  
+            throw
         }
 
         # 7. Convert user's mailbox to a shared mailbox in Exchange Online
         try {
         Set-Mailbox -Identity $userMailInput -Type Shared -ErrorAction Stop
-        Write-Host "User mailbox '$userMailInput' has been converted to a shared mailbox." -ForegroundColor Green
+        Write-Log "User mailbox '$userMailInput' has been converted to a shared mailbox." -Level SUCCESS
         }
         catch {
-            Write-Host "Failed to convert mailbox '$userMailInput' to shared mailbox: $_" -ForegroundColor Red
-            Write-Error $_
+            Write-Log "Failed to convert mailbox '$userMailInput' to shared mailbox: $_" -Level ERROR
+            throw
         }
 
         # 8. Add manager as delegate
@@ -128,13 +143,13 @@ if (-not $delegateMail) {
             -Identity $userMailInput `
             -User $delegateMailInput `
             -AccessRights FullAccess `
-            -InheritanceType All
+            -InheritanceType All -ErrorAction Stop
 
-        Write-Host "'$delegateMailInput' has been added as a delegate to the shared mailbox '$userMailInput'." -ForegroundColor Green
+        Write-Log "'$delegateMailInput' has been added as a delegate to the shared mailbox '$userMailInput'." -Level SUCCESS
         }
         catch {
-            Write-Host "Failed to add delegate '$delegateMailInput' to the shared mailbox '$userMailInput': $_" -ForegroundColor Red
-            Write-Error $_
+            Write-Log "Failed to add delegate '$delegateMailInput' to the shared mailbox '$userMailInput': $_" -Level ERROR
+            throw
         }
 
         # 9. Add OOO message to the shared mailbox
@@ -142,35 +157,55 @@ if (-not $delegateMail) {
         Set-MailboxAutoReplyConfiguration `
             -Identity $userMailInput `
             -AutoReplyState Enabled `
-            -ExternalMessage "Hello,`nI am no longer with [Company Name]. Please reach out to '$($delegateMail.DisplayName)' at '$($delegateMail.Mail)' for further assistance.`nThank you." `
-            -InternalMessage "Hello,`nI am no longer with [Company Name]. Please reach out to '$($delegateMail.DisplayName)' at '$($delegateMail.Mail)' for further assistance.`nThank you."
+            -ExternalMessage "Hello,`nI am no longer with $($userMail.Company). Please reach out to $($delegateMail.DisplayName) at $($delegateMail.Mail) for further assistance.`nThank you." `
+            -InternalMessage "Hello,`nI am no longer with $($userMail.Company). Please reach out to $($delegateMail.DisplayName) at $($delegateMail.Mail) for further assistance.`nThank you." `
+            -ErrorAction Stop
 
-        Write-Host "Out of office message has been set for the shared mailbox '$userMailInput'." -ForegroundColor Green
+        Write-Log "Out of office message has been set for the shared mailbox '$userMailInput'." -Level SUCCESS
         }
         catch {
-            Write-Host "Failed to set out of office message for the shared mailbox '$userMailInput': $_" -ForegroundColor Red
-            Write-Error $_
+            Write-Log "Failed to set out of office message for the shared mailbox '$userMailInput': $_" -Level ERROR
+            throw
         }
 
         # 10. Disable user account in AD and error if user not found
         
         try {
             Disable-ADAccount -Identity $userMail.SamAccountName -ErrorAction Stop
-            Write-Host "User account '$($userMail.SamAccountName)' has been disabled." -ForegroundColor Green
+            Write-Log "AD account disabled for $($userMail.SamAccountName)" -Level SUCCESS
         }
         catch {
-            Write-Host "Failed to disable user account '$($userMail.SamAccountName)': $_" -ForegroundColor Red
-            Write-Error $_
+            Write-Log "Failed to disable AD account for $($userMail.SamAccountName): $_" -Level ERROR
             throw
         }
 
-        # 11. Pause and move user to Disabled OU
-        Read-Host "Pausing to allow for review and completion of any necessary tasks. Press Enter to continue..."
+# 11. Pause and move user to Disabled OU
+Read-Host "Pausing to allow for review and completion of any necessary tasks. Press Enter to continue..."
 
-        $disabledOU = "OU=Disabled Accounts,OU=Name,DC=Name,DC=Name" # Replace with the actual distinguished name of your Disabled OU
+$disabledOU = "OU=Disabled Accounts,OU=Name,DC=Name,DC=Name"
 
-        Move-ADObject `
-            -Identity $userMail.DistinguishedName `
-            -TargetPath $disabledOU
+try {
+    Move-ADObject `
+        -Identity $userMail.DistinguishedName `
+        -TargetPath $disabledOU `
+        -ErrorAction Stop
 
-    Write-Host "User account '$($userMail.SamAccountName)' has been moved to '$disabledOU'."
+    Write-Log "User account '$($userMail.SamAccountName)' has been moved to '$disabledOU'." -Level SUCCESS
+}
+catch {
+    Write-Log "Failed to move user account '$($userMail.SamAccountName)' to '$disabledOU': $_" -Level ERROR
+    throw
+}
+
+# 12. Confirm process was successful or notify of failure
+if ($LASTEXITCODE -eq 0) {
+    Write-Log "Process completed successfully." -Level SUCCESS
+}
+else {
+    Write-Log "Process failed with exit code $LASTEXITCODE." -Level ERROR
+}
+
+# 13. Disconnect from Exchange Online
+Write-Log "Disconnecting from Exchange Online..." -Level INFO
+Disconnect-ExchangeOnline -Confirm:$false
+Write-Log "Disconnected from Exchange Online." -Level SUCCESS
